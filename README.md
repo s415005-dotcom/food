@@ -20,9 +20,11 @@ npm start
 
 此專案需要支援 Node.js 的 Web Service，不能只用 GitHub Pages 靜態託管，因為寄信 API 必須在伺服器上執行。從 GitHub 部署時，Build Command 使用 `npm install`，Start Command 使用 `npm start`，並在主機的環境變數設定中填入：
 
+本專案附有 `render.yaml`。在 Render 選擇 **New → Blueprint** 並連結此 GitHub 儲存庫，即可建立 Web Service；首次部署時，Render 會要求填入寄件帳號和 SMTP 密碼。
+
 - `SMTP_USER`：寄件 Gmail 地址
 - `SMTP_APP_PASSWORD`：Google 應用程式密碼
-- `ORDER_NOTIFY_EMAIL`：店家收到訂單通知的信箱（省略時寄到 `SMTP_USER`）
+- `ORDER_NOTIFY_EMAIL`：店家收到訂單通知的信箱（省略時寄到 `SMTP_USER`，即同時寄一份到寄件信箱）
 - `SMTP_HOST`：預設 `smtp.gmail.com`
 - `SMTP_PORT`：預設 `465`
 
