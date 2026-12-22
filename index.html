@@ -153,6 +153,7 @@
     .field input, .field textarea { width: 100%; border: 1px solid #e2e6dc; border-radius: 10px; padding: 11px 12px; background: white; outline: 0; font-size: 12px; }
     .field input:focus, .field textarea:focus { border-color: #91aa91; box-shadow: 0 0 0 3px #eaf0e7; }
     .field textarea { min-height: 68px; resize: vertical; }
+    .form-error { display: none; color: #974239; background: #fff0ec; padding: 10px 12px; border-radius: 9px; font-size: 11px; line-height: 1.6; }
     .pickup-choice { display: flex; gap: 8px; }
     .pickup-choice button { flex: 1; padding: 11px; border: 1px solid #e2e6dc; border-radius: 10px; background: white; color: #667067; font-size: 11px; }
     .pickup-choice button.selected { background: var(--mint); color: var(--green); border-color: #91aa91; font-weight: 700; }
@@ -297,16 +298,18 @@
         <div class="field"><label>取餐方式</label><div class="pickup-choice"><button type="button" class="selected" data-pickup="到店自取">到店自取</button><button type="button" data-pickup="內用取餐">內用取餐</button></div></div>
         <div class="field"><label for="customerName">取餐人姓名</label><input id="customerName" name="customerName" required maxlength="40" placeholder="怎麼稱呼你？" /></div>
         <div class="field"><label for="customerPhone">聯絡電話</label><input id="customerPhone" name="customerPhone" required inputmode="tel" pattern="[0-9+() -]{8,20}" placeholder="方便取餐時聯絡" /></div>
+        <div class="field"><label for="customerEmail">訂購者 Email</label><input id="customerEmail" name="customerEmail" type="email" autocomplete="email" required maxlength="254" placeholder="name@example.com" /></div>
         <div class="field"><label for="orderNote">備註 <span style="color:#92988f;font-weight:400">（選填）</span></label><textarea id="orderNote" name="orderNote" maxlength="160" placeholder="例如：到店前先電話通知"></textarea></div>
         <div class="checkout-total"><span>訂單金額</span><strong id="checkoutTotal">NT$0</strong></div>
-        <div class="notice">送出後會在此頁顯示訂單確認。這個頁面目前是前端展示，尚未連接店家接單或線上付款。</div>
-        <button class="primary-btn checkout-btn" type="submit">送出點餐資料</button>
+        <div class="form-error" id="checkoutError" role="alert"></div>
+        <div class="notice">送出後會寄送訂單確認至你的 Email，店家也會收到訂單通知。此頁尚未連接線上付款。</div>
+        <button class="primary-btn checkout-btn" id="submitOrderButton" type="submit">送出點餐資料</button>
       </form>
     </div>
   </div>
 
   <div class="overlay" id="successOverlay" role="dialog" aria-modal="true" aria-labelledby="successTitle">
-    <div class="dialog"><div class="success-content"><div class="success-mark">✓</div><h3 id="successTitle">點餐資料已建立</h3><p id="successCopy"></p><div class="order-number" id="orderNumber"></div><p style="font-size:10px">此確認只保存在目前頁面，請以店家正式接單方式為準。</p><button class="primary-btn" id="finishOrder">完成</button></div></div>
+    <div class="dialog"><div class="success-content"><div class="success-mark">✓</div><h3 id="successTitle">訂單已送出</h3><p id="successCopy"></p><div class="order-number" id="orderNumber"></div><p style="font-size:10px">請留意訂購者 Email 中的訂單確認信。</p><button class="primary-btn" id="finishOrder">完成</button></div></div>
   </div>
 
   <div class="overlay" id="imageOverlay" role="dialog" aria-modal="true" aria-label="原始飲品菜單">
@@ -459,7 +462,7 @@
     function openOverlay(id) { $("#"+id).classList.add("open"); document.body.style.overflow="hidden"; }
     function closeOverlay(id) { $("#"+id).classList.remove("open"); if (!$$(".overlay.open").length && !$("#cartDrawer").classList.contains("open")) document.body.style.overflow=""; }
     function updateQuantity(index, delta) { if (!cart[index]) return; cart[index].qty += delta; if(cart[index].qty <= 0) cart.splice(index,1); persistCart(); renderCart(); }
-    function beginCheckout() { closeCart(); $("#checkoutForm").reset(); pickup="到店自取"; $$("[data-pickup]").forEach(button=>button.classList.toggle("selected",button.dataset.pickup===pickup)); $("#checkoutTotal").textContent=money(cartTotal()); openOverlay("checkoutOverlay"); }
+    function beginCheckout() { closeCart(); $("#checkoutForm").reset(); $("#checkoutError").style.display="none"; pickup="到店自取"; $$("[data-pickup]").forEach(button=>button.classList.toggle("selected",button.dataset.pickup===pickup)); $("#checkoutTotal").textContent=money(cartTotal()); openOverlay("checkoutOverlay"); }
 
     $("#filters").addEventListener("click", event=>{ const button=event.target.closest("[data-category]"); if(!button)return; selectedCategory=button.dataset.category; renderMenu(); });
     $("#productGrid").addEventListener("click", event=>{ const button=event.target.closest("[data-product]"); if(button)openCustomize(Number(button.dataset.product)); });
@@ -469,7 +472,43 @@
     $("#cartDrawer").addEventListener("click",event=>{ if(event.target===$("#cartDrawer"))closeCart(); const qty=event.target.closest("[data-qty]"); if(qty)updateQuantity(Number(qty.dataset.index),Number(qty.dataset.qty)); const remove=event.target.closest("[data-remove]"); if(remove){cart.splice(Number(remove.dataset.remove),1);persistCart();renderCart();} });
     $("#checkoutBtn").addEventListener("click",beginCheckout);
     $$("[data-pickup]").forEach(button=>button.addEventListener("click",()=>{pickup=button.dataset.pickup;$$("[data-pickup]").forEach(item=>item.classList.toggle("selected",item===button));}));
-    $("#checkoutForm").addEventListener("submit",event=>{event.preventDefault();if(!cart.length)return; const form=new FormData(event.currentTarget); const name=String(form.get("customerName")).trim(); const number="UG"+Math.floor(100000+Math.random()*900000); $("#successCopy").textContent=`${name}，${pickup}資料已記錄。本次金額 ${money(cartTotal())}。`; $("#orderNumber").textContent=number; cart=[];persistCart();renderCart();closeOverlay("checkoutOverlay");openOverlay("successOverlay");});
+    $("#checkoutForm").addEventListener("submit",async event=>{
+      event.preventDefault();
+      if(!cart.length)return;
+      const form=event.currentTarget;
+      const submitButton=$("#submitOrderButton");
+      const errorBox=$("#checkoutError");
+      const originalLabel=submitButton.textContent;
+      const formData=new FormData(form);
+      const customer={
+        name:String(formData.get("customerName")).trim(),
+        phone:String(formData.get("customerPhone")).trim(),
+        email:String(formData.get("customerEmail")).trim(),
+        note:String(formData.get("orderNote")).trim()
+      };
+      const order={
+        pickup,
+        customer,
+        items:cart.map(item=>({name:item.name,category:item.category,size:item.size,sugar:item.sugar,ice:item.ice,extras:item.extras,price:item.price,qty:item.qty}))
+      };
+      errorBox.style.display="none";
+      submitButton.disabled=true;
+      submitButton.textContent="正在寄送訂單…";
+      try{
+        const response=await fetch("/api/orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(order)});
+        const result=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(result.message||"訂單寄送失敗，請稍後重試。");
+        $("#successCopy").textContent=`${customer.name}，訂單確認已寄至 ${customer.email}。${pickup}資料已通知店家，訂單金額 ${money(result.total)}。`;
+        $("#orderNumber").textContent=result.orderNumber;
+        cart=[];persistCart();renderCart();closeOverlay("checkoutOverlay");openOverlay("successOverlay");
+      }catch(error){
+        errorBox.textContent=error.message||"訂單尚未寄出，請確認網路後重試。";
+        errorBox.style.display="block";
+      }finally{
+        submitButton.disabled=false;
+        submitButton.textContent=originalLabel;
+      }
+    });
     $("#finishOrder").addEventListener("click",()=>closeOverlay("successOverlay"));
     $("#openMenuImage").addEventListener("click",()=>openOverlay("imageOverlay")); $("#menuImagePreview").addEventListener("click",()=>openOverlay("imageOverlay"));
     $$('[data-close]').forEach(button=>button.addEventListener("click",()=>closeOverlay(button.dataset.close)));
